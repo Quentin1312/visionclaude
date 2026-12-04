@@ -1,0 +1,56 @@
+name: Build IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode (latest stable)
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ClaudeVision/ios
+        run: xcodegen generate
+
+      - name: Build (unsigned)
+        working-directory: ClaudeVision/ios
+        run: |
+          xcodebuild \
+            -project ClaudeVision.xcodeproj \
+            -scheme ClaudeVision \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            DEVELOPMENT_TEAM="" \
+            clean build
+
+      - name: Package IPA
+        working-directory: ClaudeVision/ios
+        run: |
+          cd build/Build/Products/Release-iphoneos
+          mkdir -p Payload
+          mv ClaudeVision.app Payload/
+          zip -r ClaudeVision-unsigned.ipa Payload
+          echo "IPA cree :"
+          ls -la ClaudeVision-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClaudeVision-unsigned-ipa
+          path: ClaudeVision/ios/build/Build/Products/Release-iphoneos/ClaudeVision-unsigned.ipa
+          if-no-files-found: error
