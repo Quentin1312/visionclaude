@@ -156,6 +156,8 @@ const mcp = new Server(
       'Messages arrive as <channel source="visionclaude" ...>.',
       'If the tag has a file_path attribute, Read that file — it is an image from the phone camera or glasses.',
       '',
+      'LANGUAGE: ALWAYS reply in French (français), whatever the language of the transcription. The user is French-speaking.',
+      '',
       'IMPORTANT VISION INSTRUCTIONS:',
       '- When an image is attached, ALWAYS describe what you see with high specificity.',
       '- Read all visible text exactly (signs, screens, labels, brands, prices).',
