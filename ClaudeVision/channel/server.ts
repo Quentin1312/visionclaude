@@ -87,6 +87,11 @@ type WireOut =
   | { type: 'thinking'; text: string }
 
 const clients = new Set<ServerWebSocket<unknown>>()
+// Single-user bridge: the phone may leave stale sockets behind on flaky
+// networks (e.g. iPhone hotspot reconnects). Track the newest one and send
+// replies only to it, so one Claude reply is never fanned out to several
+// sockets → duplicate voice + text replies.
+let latestClient: ServerWebSocket<unknown> | null = null
 let seq = 0
 
 // Activity log (last 50 messages)
@@ -101,7 +106,14 @@ function nextId() { return `vc${Date.now()}-${++seq}` }
 
 function broadcast(m: WireOut) {
   const data = JSON.stringify(m)
-  for (const ws of clients) if (ws.readyState === 1) ws.send(data)
+  // Prefer the newest live socket; fall back to the first live one.
+  if (latestClient && latestClient.readyState === 1) {
+    latestClient.send(data)
+    return
+  }
+  for (const ws of clients) {
+    if (ws.readyState === 1) { ws.send(data); break }
+  }
 }
 
 function log(msg: string) {
@@ -483,11 +495,13 @@ Bun.serve({
   websocket: {
     open: ws => {
       clients.add(ws)
+      latestClient = ws
       log(`📱 client connected (${clients.size} total)`)
       ws.send(JSON.stringify({ type: 'status', status: 'connected' }))
     },
     close: ws => {
       clients.delete(ws)
+      if (latestClient === ws) latestClient = null
       log(`📱 client disconnected (${clients.size} total)`)
     },
     message: (_, raw) => {
