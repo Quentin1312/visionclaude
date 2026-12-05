@@ -241,7 +241,17 @@ class SpeechManager: NSObject, ObservableObject {
                     self.resetSilenceTimer()
                     if result.isFinal { self.handleFinalResult() }
                 }
-                if error != nil { self.stopListening() }
+                if error != nil {
+                    // Always-on (wake-word) mode: an on-device recognition task
+                    // ends after ~1 min or on a transient error. Auto-restart so
+                    // the app keeps listening for the wake word indefinitely,
+                    // including while backgrounded (audio background mode).
+                    if self.wakeWord != nil && !self.isSpeaking {
+                        self.restartListening()
+                    } else {
+                        self.stopListening()
+                    }
+                }
             }
         }
 
