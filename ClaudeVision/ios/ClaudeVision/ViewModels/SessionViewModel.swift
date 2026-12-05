@@ -20,6 +20,10 @@ class SessionViewModel: ObservableObject {
     @Published var isProcessing: Bool = false
     @Published var connectionMode: ClaudeBridge.ConnectionMode = .channel
 
+    /// Self-heal: if a channel reply never comes back, unstick isProcessing.
+    private var replyTimeoutTask: Task<Void, Never>?
+    private let replyTimeoutSeconds: UInt64 = 30
+
     @Published var config: ClaudeConfig {
         didSet {
             bridge.updateConfig(config)
@@ -99,6 +103,8 @@ class SessionViewModel: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self else { return }
 
+                self.replyTimeoutTask?.cancel()
+                self.replyTimeoutTask = nil
                 self.transcript.append(TranscriptMessage(role: .assistant, text: text))
                 self.isProcessing = false
 
@@ -208,6 +214,9 @@ class SessionViewModel: ObservableObject {
     }
 
     func disconnect() {
+        replyTimeoutTask?.cancel()
+        replyTimeoutTask = nil
+        isProcessing = false
         speechManager.stopListening()
         speechManager.stopSpeaking()
         cameraManager.stop()
@@ -368,7 +377,9 @@ class SessionViewModel: ObservableObject {
                 bridge.sendMessage(text: fullText, image: image, source: source)
             }
             print("[Session] Sent to channel: \"\(text)\" with \(image != nil ? "image" : "no image") [mode: \(modeManager.activeMode.name)]")
-            // Reply comes back via onReply callback — don't set isProcessing = false here
+            // Reply comes back via onReply callback — don't set isProcessing = false here.
+            // Self-heal: if no reply arrives in time, unstick so the app keeps listening.
+            startReplyTimeout()
 
         } else {
             // Gateway mode: REST fallback
@@ -387,6 +398,23 @@ class SessionViewModel: ObservableObject {
                 state = .idle
             }
             isProcessing = false
+        }
+    }
+
+    /// Guards against a lost channel reply leaving isProcessing stuck true,
+    /// which would make the app silently ignore every later utterance.
+    private func startReplyTimeout() {
+        replyTimeoutTask?.cancel()
+        replyTimeoutTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(nanoseconds: self.replyTimeoutSeconds * 1_000_000_000)
+            guard !Task.isCancelled, self.isProcessing else { return }
+            // No reply came back in time — recover so voice keeps working.
+            self.isProcessing = false
+            self.errorMessage = "Pas de réponse. Vérifie la connexion au PC."
+            self.state = .idle
+            self.replyTimeoutTask = nil
+            if self.isConnected { self.startListening() }
         }
     }
 
