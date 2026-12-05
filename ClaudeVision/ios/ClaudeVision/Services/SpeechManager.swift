@@ -147,6 +147,11 @@ class SpeechManager: NSObject, ObservableObject {
     var onSpeechPause: ((String) -> Void)?
     var onSpeechFinished: (() -> Void)?
 
+    // Wake word: when non-nil, an utterance is only forwarded to Claude if it
+    // contains this word. The wake word (and anything before it) is stripped off.
+    // Utterances without it are discarded and listening restarts automatically.
+    private var wakeWord: String? = nil
+
     override init() {
         super.init()
         appleSynthesizer.delegate = self
@@ -264,17 +269,84 @@ class SpeechManager: NSObject, ObservableObject {
     }
 
     private func handleSpeechPause() {
-        let text = transcribedText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        stopListening()
-        onSpeechPause?(text)
+        forwardUtterance(transcribedText)
     }
 
     private func handleFinalResult() {
-        let text = transcribedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        forwardUtterance(transcribedText)
+    }
+
+    /// Apply wake-word gating, then forward the utterance to Claude or discard it.
+    private func forwardUtterance(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+
+        // No wake word configured → behave as before (send everything).
+        guard let wakeWord, !wakeWord.isEmpty else {
+            stopListening()
+            onSpeechPause?(text)
+            return
+        }
+
+        // Token-based, accent/case-insensitive match. Working on words (rather
+        // than raw string ranges) avoids index mismatches from diacritic folding.
+        let needle = Self.normalize(wakeWord)
+        let words = text.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
+        let wakeIndex = words.firstIndex { word in
+            let w = Self.normalize(word.trimmingCharacters(in: CharacterSet(charactersIn: ",.:;!?-—")))
+            return w == needle || w.contains(needle)
+        }
+
+        guard let wakeIndex else {
+            // Not addressed to Claude — ignore this utterance and keep listening.
+            print("[Speech] No wake word in \"\(text)\" — ignoring")
+            restartListening()
+            return
+        }
+
+        // Everything after the wake-word token is the command.
+        let command = words[(wakeIndex + 1)...]
+            .joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ,.:;!?-—"))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !command.isEmpty else {
+            // User said just the wake word with no command — keep listening for it.
+            print("[Speech] Wake word only, no command — listening for command")
+            restartListening()
+            return
+        }
+
         stopListening()
-        onSpeechPause?(text)
+        onSpeechPause?(command)
+    }
+
+    /// Restart recognition after a discarded (non-wake-word) utterance.
+    private func restartListening() {
+        stopListening()
+        // Small delay lets the audio session settle before re-tapping the mic.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            guard let self, !self.isSpeaking else { return }
+            try? self.startListening()
+        }
+    }
+
+    /// Lowercase + strip diacritics so "Claude", "CLAUDE", "claudé" all match.
+    private static func normalize(_ s: String) -> String {
+        s.folding(options: [.diacriticInsensitive, .caseInsensitive],
+                  locale: Locale(identifier: "fr_FR"))
+    }
+
+    // MARK: - Wake Word Configuration
+
+    func setWakeWord(_ word: String?) {
+        if let word, !word.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            wakeWord = word.trimmingCharacters(in: .whitespacesAndNewlines)
+            print("[Speech] Wake word enabled: \"\(wakeWord!)\"")
+        } else {
+            wakeWord = nil
+            print("[Speech] Wake word disabled (send everything)")
+        }
     }
 
     // MARK: - TTS

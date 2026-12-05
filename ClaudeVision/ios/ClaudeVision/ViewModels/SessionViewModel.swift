@@ -29,6 +29,7 @@ class SessionViewModel: ObservableObject {
             )
             speechManager.setVoice(config.elevenLabsVoiceId)
             speechManager.setPauseThreshold(config.speechPauseThreshold)
+            speechManager.setWakeWord(config.requireWakeWord ? config.wakeWord : nil)
             config.save()
         }
     }
@@ -64,6 +65,7 @@ class SessionViewModel: ObservableObject {
             apiKey: config.elevenLabsAPIKey,
             voiceId: config.elevenLabsVoiceId
         )
+        speechManager.setWakeWord(config.requireWakeWord ? config.wakeWord : nil)
 
         // Forward Ray-Ban frames for SwiftUI reactivity
         rayBanManager.$latestImage

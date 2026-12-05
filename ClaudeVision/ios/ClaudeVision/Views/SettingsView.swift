@@ -466,6 +466,29 @@ struct SettingsView: View {
                     .tint(accentColor)
             }
 
+            // Wake word toggle
+            HStack(spacing: 14) {
+                settingIcon("bell.badge.waveform.fill", color: .green)
+                Toggle(isOn: $config.requireWakeWord) {
+                    Text("Require Wake Word")
+                }
+                .tint(accentColor)
+            }
+
+            // Wake word text field (only when enabled)
+            if config.requireWakeWord {
+                HStack(spacing: 14) {
+                    settingIcon("quote.bubble.fill", color: .green)
+                    Text("Wake Word")
+                    Spacer()
+                    TextField("claude", text: $config.wakeWord)
+                        .multilineTextAlignment(.trailing)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             HStack(spacing: 14) {
                 settingIcon("speaker.wave.3.fill", color: .green)
                 Text("TTS Provider")
@@ -482,7 +505,7 @@ struct SettingsView: View {
                 .textCase(nil)
                 .font(.subheadline.weight(.semibold))
         } footer: {
-            Text("Controls how long VisionClaude waits after you stop speaking before sending your message. Lower values feel snappier.")
+            Text("Pause Threshold controls how long VisionClaude waits after you stop speaking before sending. With Require Wake Word on, your speech is ignored unless it contains the wake word (e.g. say \"Claude, what is this?\") — the wake word is stripped before sending.")
         }
     }
 
